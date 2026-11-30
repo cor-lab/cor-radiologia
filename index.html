@@ -237,6 +237,17 @@
   
   ───────── HISTÓRICO ─────────
 
+  2026-11-30 (v8.29): CREDITO A VISTA = VALOR DO PIX. obterDescontoPagamento("credito") passou
+              de 20% para 25% (decisao do Vine: preco a vista vale para pix, debito, dinheiro
+              e credito em 1x). Os tres seletores de forma de pagamento (novo agendamento,
+              editar agendamento e NFS-e) mostram "Credito a vista (25% desc.)". 3x/4x (15%)
+              e 10x (0%) nao mudam. A forma "credito" continua gravada em forma_pagamento.
+              Agendamentos ja salvos guardam o desconto proprio; a regra nova vale para quem
+              recalcular. A CORA usa a mesma regra desde 30/11 (tools.py DESCONTOS_PARTICULAR).
+              No mesmo dia os precos de panoramica, tomografias e documentacoes com
+              escaneamento foram reduzidos direto no banco (exames_tipos/convenio_precos).
+              Nada muda no index.html alem do APP_VERSION, deste historico e desses 4 pontos.
+
   2026-11-27 (v8.28): ANEXAR IMAGEM NO WHATSAPP (whatsapp_cor.js v27). Com a conversa
               assumida, o botao de clipe ao lado do campo de resposta (ou Ctrl+V de um
               print) anexa uma imagem; o texto digitado vira a legenda e o Enviar manda
@@ -4333,7 +4344,7 @@ var AG_EMISSAO_ATUAL = null;
 // O badge no header (id="appVerBadge") mostra essa string ao lado do logo.
 // Formato sugerido: "vX.Y" ou "vX.Y - YYYY-MM-DD".
 // Para ver no app: confira o canto superior esquerdo, ao lado do logo COR.
-var APP_VERSION = "v8.28 - 2026-11-27";
+var APP_VERSION = "v8.29 - 2026-11-30";
 
 // v8.24 — BUSCA SEM ACENTO. Normaliza o termo digitado do mesmo jeito que o
 // banco (função norm_nome_paciente): MAIÚSCULAS, sem acento, sem espaço sobrando.
@@ -8516,7 +8527,7 @@ async function dbResgatar(dentId,premId,pts){
         <label>Forma de pagamento final</label>
         <select id="nfFormaPg" onchange="atualizarValorNota()">
           <option value="avista">À vista — pix/débito/dinheiro (25% desc.)</option>
-          <option value="credito">Crédito à vista (20% desc.)</option>
+          <option value="credito">Crédito à vista (25% desc.)</option>
           <option value="3x">3x (15% desc.)</option>
           <option value="4x">4x (15% desc.)</option>
           <option value="10x">10x (sem desconto)</option>
@@ -10977,7 +10988,7 @@ function _ensureFormNovo(){
   h += "<label>Forma de pagamento</label>";
   h += "<select id=\"pFormaPg\" onchange=\"updAgSum()\" style=\"cursor:pointer\">";
   h += "<option value=\"avista\">À vista — pix/débito/dinheiro (25% desc.)</option>";
-  h += "<option value=\"credito\">Crédito à vista (20% desc.)</option>";
+  h += "<option value=\"credito\">Crédito à vista (25% desc.)</option>";
   h += "<option value=\"3x\">3x (15% desc.)</option>";
   h += "<option value=\"4x\">4x (15% desc.)</option>";
   h += "<option value=\"10x\">10x (sem desconto)</option>";
@@ -12458,7 +12469,7 @@ function openEditAg(id) {
   b += "<div class=\"field\"><label>Forma de pagamento prevista</label><select id=\"eFormaPg\" onchange=\"updAgSumEdit()\">";
   [
     {v:"avista",l:"À vista — pix/débito/dinheiro (25% desc.)"},
-    {v:"credito",l:"Crédito à vista (20% desc.)"},
+    {v:"credito",l:"Crédito à vista (25% desc.)"},
     {v:"3x",l:"3x (15% desc.)"},
     {v:"4x",l:"4x (15% desc.)"},
     {v:"10x",l:"10x (sem desconto)"}
@@ -13601,13 +13612,16 @@ function maskPhone(el){
 }
 // ⚡ v7.7 (05/09/26) — nova política de pagamento (reajuste set/2026):
 //   avista (pix/débito/dinheiro) 25% | credito (cartão à vista) 20% | 3x/4x 15% | 10x 0%.
+//   v8.29 (30/11/26): credito (cartão à vista, 1x) passou de 20% para 25% — mesmo valor do pix.
+//   A CORA usa a mesma regra (tools.py DESCONTOS_PARTICULAR). O valor "credito" continua
+//   existindo em forma_pagamento (relatórios e caixa seguem separando cartão de pix).
 //   "credito" é valor NOVO em forma_pagamento — exige as CHECK constraints de agendamentos
 //   liberadas ANTES do deploy (02_forma_pagamento_credito.sql).
 //   Agendamentos antigos guardam desconto_percentual próprio; a regra nova só vale para
 //   quem recalcular (novo atendimento / troca de forma na edição ou na NF).
 function obterDescontoPagamento(formaPagamento){
   if(formaPagamento === "avista") return 25;
-  if(formaPagamento === "credito") return 20;
+  if(formaPagamento === "credito") return 25;   // v8.29 (30/11/26): credito a vista = mesmo valor do pix
   if(formaPagamento === "3x") return 15;
   if(formaPagamento === "4x") return 15;
   if(formaPagamento === "10x") return 0;
