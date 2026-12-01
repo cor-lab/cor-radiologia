@@ -72,6 +72,8 @@
   Esta regra vale para QUALQUER edição, por menor que seja.
   
   ───────── FEATURES ─────────
+
+  [✓] Pesquisa de satisfação — satisfacao_cor.js, área admin; autorização server-side no FotonWeb.
   
   [✓] Fechamento de Caixa — visão agenda (simplificada) vs admin (expandida)
       Marcadores: "fechamento", "caixa", "calcValoresAg"
@@ -236,6 +238,11 @@
     feed-servidor (mesma arquitetura do TomografoCopy).
   
   ───────── HISTÓRICO ─────────
+
+  2026-11-30 (v8.30): PESQUISA DE SATISFAÇÃO — módulo administrativo satisfacao_cor.js.
+              Pacientes e dentistas separados, resultados por mês, comentários e ações de melhoria.
+              Acesso validado no servidor por Supabase Auth e perfil admin ativo; sem envio à operadora.
+              FotonWeb coleta voluntária com convite único e dispensa persistente.
 
   2026-11-30 (v8.29): CREDITO A VISTA = VALOR DO PIX. obterDescontoPagamento("credito") passou
               de 20% para 25% (decisao do Vine: preco a vista vale para pix, debito, dinheiro
@@ -4344,7 +4351,7 @@ var AG_EMISSAO_ATUAL = null;
 // O badge no header (id="appVerBadge") mostra essa string ao lado do logo.
 // Formato sugerido: "vX.Y" ou "vX.Y - YYYY-MM-DD".
 // Para ver no app: confira o canto superior esquerdo, ao lado do logo COR.
-var APP_VERSION = "v8.29 - 2026-11-30";
+var APP_VERSION = "v8.30 - 2026-11-30";
 
 // v8.24 — BUSCA SEM ACENTO. Normaliza o termo digitado do mesmo jeito que o
 // banco (função norm_nome_paciente): MAIÚSCULAS, sem acento, sem espaço sobrando.
@@ -18217,5 +18224,6 @@ function toggleEtqMenuHist(btn, fbSeqAtend) {
   }catch(e){}
 })();
 </script>
+<script src="satisfacao_cor.js?v=20261130.1"></script>
 </body>
 </html>
