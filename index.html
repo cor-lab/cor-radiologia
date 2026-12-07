@@ -239,6 +239,11 @@
   
   ───────── HISTÓRICO ─────────
 
+  2026-12-07 (v8.32): RECUPERAÇÃO DA SESSÃO NAS CONSULTAS DE DOCUMENTOS.
+              fwFetch repete GET/HEAD uma única vez após 401, renovando a sessão.
+              Renovação compartilhada entre consultas paralelas; sem repetição de upload/exclusão.
+              Não envia consulta com token anterior se a renovação falhar ou a conta mudar.
+
   2026-11-30 (v8.31): CARTAO EM ATE 3X SEM JUROS. obterDescontoPagamento("3x") passou de 15%
               para 25%: pix, debito, dinheiro, credito a vista e cartao em 2x/3x tem o MESMO
               valor (decisao do Vine: 1, 2 e 3 vezes sem juros; a partir de 4x comeca o
@@ -4075,36 +4080,78 @@ var DOC_SLOTS = [
   { slot: "unimed3",    label: "Guia Unimed 3" }
 ];
 
+var _fwRefreshEmAndamento = null;
+
+function _fwAuthErro() {
+  var err = new Error("Sessão não confirmada. Saia do AppCOR e entre novamente.");
+  err.code = "FW_AUTH_REQUIRED";
+  return err;
+}
+
+async function _fwRenovarToken(tokenAnterior) {
+  var snap = await supa.auth.getSession();
+  var sess = snap && snap.data && snap.data.session;
+  if (!sess || !sess.access_token || !sess.user || !sess.user.id) throw _fwAuthErro();
+  var uid = sess.user.id;
+  // Outro pedido do mesmo lote já pode ter renovado a sessão.
+  if (sess.access_token !== tokenAnterior && (!sess.expires_at || sess.expires_at > Date.now()/1000 + 30)) {
+    return sess.access_token;
+  }
+  if (!_fwRefreshEmAndamento) {
+    var task = (async function () {
+      var r = await supa.auth.refreshSession();
+      var fresh = r && r.data && r.data.session;
+      if ((r && r.error) || !fresh || !fresh.access_token || !fresh.user || fresh.user.id !== uid) throw _fwAuthErro();
+      var current = await supa.auth.getSession();
+      var active = current && current.data && current.data.session;
+      if (!active || !active.user || active.user.id !== uid || active.access_token !== fresh.access_token) throw _fwAuthErro();
+      return fresh.access_token;
+    })();
+    _fwRefreshEmAndamento = task;
+    function clear() { if (_fwRefreshEmAndamento === task) _fwRefreshEmAndamento = null; }
+    task.then(clear, clear);
+  }
+  var token = await _fwRefreshEmAndamento;
+  var check = await supa.auth.getSession();
+  var active = check && check.data && check.data.session;
+  if (!active || !active.user || active.user.id !== uid || active.access_token !== token) throw _fwAuthErro();
+  return token;
+}
+
 async function getSupaToken() {
   try {
     if (supa && supa.auth && supa.auth.getSession) {
-      var sess = await supa.auth.getSession();
-      if (sess && sess.data && sess.data.session && sess.data.session.access_token) {
-        var s = sess.data.session;
-        var now = Math.floor(Date.now() / 1000);
-        if (s.expires_at && (s.expires_at - now) < 120) {
-          try {
-            var r = await supa.auth.refreshSession();
-            if (r && r.data && r.data.session) return r.data.session.access_token;
-          } catch (_) {}
-        }
-        return s.access_token;
+      var result = await supa.auth.getSession();
+      var sess = result && result.data && result.data.session;
+      if (!sess || !sess.access_token) return null;
+      if (sess.expires_at && sess.expires_at - Date.now()/1000 < 120) {
+        return await _fwRenovarToken(sess.access_token);
       }
+      return sess.access_token;
     }
   } catch (_) {}
   return null;
 }
 
-// fetch ao FotonWeb com Bearer do Supabase. NÃO seta Content-Type (deixa o
-// FormData definir o boundary do multipart).
+// GET/HEAD podem repetir uma vez após renovar uma sessão recusada.
+// Upload e exclusão não são repetidos automaticamente. O Bearer segue obrigatório.
 async function fwFetch(path, opts) {
-  opts = opts || {};
+  var original = opts || {};
   var token = await getSupaToken();
-  if (!token) throw new Error("Sessão expirada. Faça login novamente.");
-  var headers = Object.assign({}, opts.headers || {});
-  headers["Authorization"] = "Bearer " + token;
-  opts.headers = headers;
-  return fetch(FW_DOCS_BASE + path, opts);
+  if (!token) throw _fwAuthErro();
+  function send(accessToken) {
+    var request = Object.assign({}, original);
+    request.headers = Object.assign({}, original.headers || {});
+    request.headers["Authorization"] = "Bearer " + accessToken;
+    return fetch(FW_DOCS_BASE + path, request);
+  }
+  var r = await send(token);
+  var method = String(original.method || "GET").toUpperCase();
+  if (r.status !== 401 || (method !== "GET" && method !== "HEAD")) return r;
+  if (original.signal && original.signal.aborted) throw new DOMException("Operação cancelada", "AbortError");
+  var renewed = await _fwRenovarToken(token);
+  if (original.signal && original.signal.aborted) throw new DOMException("Operação cancelada", "AbortError");
+  return send(renewed);
 }
 
 function mkDocBtn(label, cls, fn) {
@@ -4217,12 +4264,14 @@ async function _reqVerificarLote(lista){
   var mudou = false;
   var sucessos = 0;
   var falhas = 0;
+  var falhasAuth = 0;
   for(var i = 0; i < alvos.length; i += 6){          // 6 consultas por vez
     await Promise.all(alvos.slice(i, i+6).map(async function(seq){
       try{
         var r = await fwFetch("/api/agendamento/" + seq + "/documentos", { method: "GET" });
         if(!r.ok){
           falhas++;
+          if(r.status === 401 || r.status === 403) falhasAuth++;
           _reqDocsCache[seq] = {temReq:null, temGuia:null, t:Date.now(), erro:true};
           return;
         }
@@ -4239,18 +4288,19 @@ async function _reqVerificarLote(lista){
         _reqDocsCache[seq] = { temReq: tem, temGuia: temGuia, t: Date.now() };
         if(antes !== tem || guiaAntes !== temGuia) mudou = true;
         sucessos++;
-      }catch(_){
+      }catch(err){
         falhas++;
+        if(err && err.code === "FW_AUTH_REQUIRED") falhasAuth++;
         _reqDocsCache[seq] = {temReq:null, temGuia:null, t:Date.now(), erro:true};
       }
       finally{ delete _reqDocsPendentes[seq]; }
     }));
   }
   if(falhas){
-    REQ_DOCS_SAUDE.erro = falhas + " consulta(s) de documentos falharam";
+    REQ_DOCS_SAUDE.erro = falhasAuth ? "Sessão não confirmada na consulta de documentos" : falhas + " consulta(s) de documentos falharam";
     if(Date.now() - Number(REQ_DOCS_SAUDE.ultimo_aviso || 0) > 60000){
       REQ_DOCS_SAUDE.ultimo_aviso = Date.now();
-      if(typeof toast === "function") toast("⚠️ Documentos", "Não foi possível conferir todos os documentos. O AppCOR tentará novamente automaticamente.");
+      if(typeof toast === "function") toast("⚠️ Documentos", falhasAuth ? "A sessão não foi confirmada na consulta de documentos. Saia do AppCOR e entre novamente." : "Não foi possível conferir todos os documentos. O AppCOR tentará novamente automaticamente.");
     }
   }else if(sucessos){
     REQ_DOCS_SAUDE.erro = "";
@@ -4359,7 +4409,7 @@ var AG_EMISSAO_ATUAL = null;
 // O badge no header (id="appVerBadge") mostra essa string ao lado do logo.
 // Formato sugerido: "vX.Y" ou "vX.Y - YYYY-MM-DD".
 // Para ver no app: confira o canto superior esquerdo, ao lado do logo COR.
-var APP_VERSION = "v8.31 - 2026-11-30";
+var APP_VERSION = "v8.32 - 2026-12-07";
 
 // v8.24 — BUSCA SEM ACENTO. Normaliza o termo digitado do mesmo jeito que o
 // banco (função norm_nome_paciente): MAIÚSCULAS, sem acento, sem espaço sobrando.
