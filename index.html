@@ -239,6 +239,20 @@
   
   ───────── HISTÓRICO ─────────
 
+  2026-12-29 (v8.34): COPIAR ARQUIVO DO WHATSAPP PARA "DOCUMENTOS E GUIAS". Depois que o
+              atendimento sincroniza (SEQATEND), cada FOTO do bloco "Enviados pelo WhatsApp"
+              ligada ao agendamento ganha o botao "Copiar para Documentos". A secretaria
+              escolhe o campo de destino (Requisicao frente/verso, Guia Unimed etc.); campo que
+              ja tem documento fica bloqueado (nada e sobrescrito). A foto e convertida para
+              JPG quando preciso e enviada pelo mesmo docUpload dos demais documentos, o que
+              tambem atualiza o destaque "sem requisicao". PDF tambem copia: como o destino
+              so aceita JPG, UMA pagina do PDF e convertida em imagem no navegador (pdf.js
+              3.11.174, baixado do jsdelivr so quando alguem usa); PDF com mais de uma
+              pagina mostra a escolha da pagina. O arquivo do WhatsApp continua no bloco dele.
+              Marcadores: waArqCopiarEscolher, waArqCopiar, _waArqComoJpeg, waArqCopiaBox,
+              _waPdfCarregar, _waPdfAbrir, _waPdfPaginaJpeg, waArqPagina.
+              So muda o index.html (whatsapp_cor.js continua v28).
+
   2026-12-29 (v8.33): DOCUMENTO DO PACIENTE NO WHATSAPP (whatsapp_cor.js v28). Quando o
               paciente manda um PDF (guia, pedido de exame) ou outro arquivo, a CORA guarda no
               bucket wa-midias e grava no historico midia.tipo = "document" (com nome e mime).
@@ -4199,7 +4213,7 @@ function _waArqData(iso) {
   function p(n) { return (n < 10 ? "0" : "") + n; }
   return p(dt.getDate()) + "/" + p(dt.getMonth() + 1) + " " + p(dt.getHours()) + ":" + p(dt.getMinutes());
 }
-function _waArqCard(arq, agId, ligado) {
+function _waArqCard(arq, agId, ligado, seq) {
   var ehImg = arq.tipo === "image";
   var imgId = "waarq_" + arq.id;
   var nome = arq.nome || (ehImg ? "Foto" : "Documento");
@@ -4215,8 +4229,156 @@ function _waArqCard(arq, agId, ligado) {
   h += "<button type='button' class='btn btno' style='flex:1;padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqAbrir(" + jsArg(arq.path) + ")'>Abrir</button>";
   if (ligado) h += "<button type='button' class='btn btno' style='flex:1;padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqMover(" + jsArg(arq.path) + "," + Number(agId) + ",false)'>Tirar daqui</button>";
   else h += "<button type='button' class='btn btng' style='flex:1;padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqMover(" + jsArg(arq.path) + "," + Number(agId) + ",true)'>Trazer</button>";
-  h += "</div></div>";
+  h += "</div>";
+  // v8.34: copiar para "Documentos e guias" (só depois do SEQATEND; o destino só aceita JPG)
+  if (seq) {
+    var ehPdf = String(arq.mime || "") === "application/pdf";
+    if (ehImg || ehPdf) h += "<button type='button' class='btn btnt' style='padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqCopiarEscolher(" + jsArg(arq.path) + "," + jsArg(nome) + "," + (ehPdf ? "true" : "false") + ")'>Copiar para Documentos</button>";
+    else h += "<div style='font-size:.6rem;opacity:.6;line-height:1.15'>Este tipo de arquivo não copia para Documentos e guias.</div>";
+  }
+  h += "</div>";
   return h;
+}
+// v8.34 — COPIAR um arquivo do WhatsApp para um campo de "Documentos e guias".
+// A secretária escolhe o campo (Requisição frente, Guia Unimed etc.). Campo que já tem
+// documento fica bloqueado: nada é sobrescrito. O arquivo do WhatsApp continua no lugar.
+// PDF (v8.34): "Documentos e guias" só aceita JPG, então UMA página do PDF é convertida
+// em imagem no navegador. O leitor de PDF (pdf.js) só é baixado quando alguém usa.
+var _WA_PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/";
+var _waPdfLib = null;
+var _waArqCopia = null;   // { path, pdf } da cópia em andamento
+function _waPdfCarregar() {
+  if (_waPdfLib) return _waPdfLib;
+  _waPdfLib = new Promise(function (ok, erro) {
+    if (window.pdfjsLib) { ok(window.pdfjsLib); return; }
+    var sc = document.createElement("script");
+    sc.src = _WA_PDFJS + "pdf.min.js";
+    sc.onload = function () {
+      if (!window.pdfjsLib) { _waPdfLib = null; erro(new Error("Leitor de PDF indisponível")); return; }
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = _WA_PDFJS + "pdf.worker.min.js";
+      ok(window.pdfjsLib);
+    };
+    sc.onerror = function () { _waPdfLib = null; erro(new Error("Não consegui carregar o leitor de PDF")); };
+    document.head.appendChild(sc);
+  });
+  return _waPdfLib;
+}
+async function _waPdfAbrir(path) {
+  var lib = await _waPdfCarregar();
+  var u = await _waArqUrl(path);
+  if (!u) throw new Error("Não consegui abrir o arquivo do WhatsApp");
+  var r = await fetch(u);
+  if (!r.ok) throw new Error("Não consegui baixar o PDF (" + r.status + ")");
+  return await lib.getDocument({ data: await r.arrayBuffer() }).promise;
+}
+async function _waPdfPaginaJpeg(pdf, numero) {
+  var pagina = await pdf.getPage(numero);
+  var base = pagina.getViewport({ scale: 1 });
+  var escala = Math.max(1, Math.min(3, 1654 / base.width));   // ~A4 a 200 dpi
+  var vp = pagina.getViewport({ scale: escala });
+  var cv = document.createElement("canvas");
+  cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  var cx = cv.getContext("2d");
+  cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);
+  await pagina.render({ canvasContext: cx, viewport: vp }).promise;
+  return await new Promise(function (ok, erro) {
+    cv.toBlob(function (b) { if (b) ok(b); else erro(new Error("Não consegui converter a página")); }, "image/jpeg", 0.9);
+  });
+}
+async function waArqCopiarEscolher(path, nome, ehPdf) {
+  var ag = _waArqAgAtual;
+  var alvo = document.getElementById("waArqCopiaBox");
+  var seq = ag && ag.firebird_seq_atend;
+  if (!alvo || !seq) return;
+  alvo.innerHTML = "<div style='opacity:.7;font-size:.8rem;padding:6px 0'>Carregando os campos…</div>";
+  _waArqCopia = { path: path, pdf: null };
+  var estado = _waArqCopia;
+  if (ehPdf) {
+    try { estado.pdf = await _waPdfAbrir(path); }
+    catch (e) { alvo.innerHTML = ""; _waArqCopia = null; toast("Erro", e.message || "Não consegui abrir o PDF"); return; }
+    if (_waArqCopia !== estado) return;
+  }
+  var docs = [];
+  try {
+    var r = await fwFetch("/api/agendamento/" + seq + "/documentos", { method: "GET" });
+    if (!r.ok) { alvo.innerHTML = ""; toast("Erro", "Não consegui listar os campos (" + r.status + ")"); return; }
+    var j = await r.json();
+    docs = (j && j.documentos) || [];
+  } catch (e) { alvo.innerHTML = ""; toast("Erro", e.message); return; }
+  if (_waArqAgAtual !== ag) return;
+  var h = "<div style='border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;margin-top:8px'>";
+  h += "<div style='font-size:.8rem;font-weight:600;margin-bottom:6px'>Copiar “" + esc(nome) + "” para qual campo?</div>";
+  if (estado.pdf) {
+    var np = Number(estado.pdf.numPages) || 1;
+    if (np > 1) {
+      h += "<div style='font-size:.74rem;margin-bottom:6px'>O PDF tem " + np + " páginas. Cada campo recebe UMA página. Página: <select id='waArqPagina' style='font-size:.74rem'>";
+      for (var pg = 1; pg <= np; pg++) h += "<option value='" + pg + "'>" + pg + "</option>";
+      h += "</select></div>";
+    } else {
+      h += "<div style='font-size:.72rem;opacity:.75;margin-bottom:6px'>O PDF será convertido em imagem (JPG).</div>";
+    }
+  }
+  h += "<div style='display:flex;flex-wrap:wrap;gap:6px'>";
+  docs.forEach(function (d) {
+    if (d.exists) h += "<button type='button' class='btn btno' disabled style='padding:4px 8px;font-size:.7rem;opacity:.45;cursor:not-allowed' title='Este campo já tem documento. Exclua o atual antes.'>" + esc(d.label) + " (já tem)</button>";
+    else h += "<button type='button' class='btn btng' style='padding:4px 8px;font-size:.7rem' onclick='waArqCopiar(" + jsArg(path) + "," + jsArg(d.slot) + ")'>" + esc(d.label) + "</button>";
+  });
+  h += "<button type='button' class='btn btnr' style='padding:4px 8px;font-size:.7rem' onclick='waArqCopiaFechar()'>Cancelar</button>";
+  h += "</div></div>";
+  alvo.innerHTML = h;
+}
+function waArqCopiaFechar() {
+  var alvo = document.getElementById("waArqCopiaBox");
+  if (alvo) alvo.innerHTML = "";
+  _waArqCopia = null;
+}
+// Qualquer foto (JPG, PNG, WebP) vira JPG, que é o que o destino aceita.
+async function _waArqComoJpeg(blob) {
+  if (blob.type === "image/jpeg") return blob;
+  var url = URL.createObjectURL(blob);
+  try {
+    var img = await new Promise(function (ok, erro) {
+      var i = new Image();
+      i.onload = function () { ok(i); };
+      i.onerror = function () { erro(new Error("Não consegui ler a imagem")); };
+      i.src = url;
+    });
+    var cv = document.createElement("canvas");
+    cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    var cx = cv.getContext("2d");
+    cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);
+    cx.drawImage(img, 0, 0);
+    return await new Promise(function (ok, erro) {
+      cv.toBlob(function (b) { if (b) ok(b); else erro(new Error("Não consegui converter a imagem")); }, "image/jpeg", 0.92);
+    });
+  } finally { URL.revokeObjectURL(url); }
+}
+async function waArqCopiar(path, slot) {
+  var ag = _waArqAgAtual;
+  var seq = ag && ag.firebird_seq_atend;
+  if (!seq) return;
+  try {
+    var jpg;
+    var estado = _waArqCopia;
+    if (estado && estado.path === path && estado.pdf) {
+      var sel = document.getElementById("waArqPagina");
+      var numero = sel ? (parseInt(sel.value, 10) || 1) : 1;
+      toast("⏳", "Convertendo a página " + numero + " do PDF…");
+      jpg = await _waPdfPaginaJpeg(estado.pdf, numero);
+    } else {
+      var u = await _waArqUrl(path);
+      if (!u) { toast("Erro", "Não consegui abrir o arquivo do WhatsApp"); return; }
+      var r = await fetch(u);
+      if (!r.ok) { toast("Erro", "Não consegui baixar o arquivo (" + r.status + ")"); return; }
+      jpg = await _waArqComoJpeg(await r.blob());
+    }
+    var arquivo = new File([jpg], slot + ".jpg", { type: "image/jpeg" });
+    waArqCopiaFechar();
+    await docUpload(seq, slot, arquivo, ag);   // já avisa, recarrega os campos e o destaque
+  } catch (e) {
+    console.error("[waArquivos copiar]", e);
+    toast("Erro", e.message || "Falha ao copiar");
+  }
 }
 var _waArqAgAtual = null;
 async function renderArquivosWhats(ag) {
@@ -4249,13 +4411,14 @@ async function renderArquivosWhats(ag) {
   var grade = "display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px";
   var h = "<div style='font-weight:700;margin:10px 0 6px'>📎 Enviados pelo WhatsApp</div>";
   if (ligados.length) {
-    h += "<div style='" + grade + "'>" + ligados.map(function (x) { return _waArqCard(x, agId, true); }).join("") + "</div>";
+    h += "<div style='" + grade + "'>" + ligados.map(function (x) { return _waArqCard(x, agId, true, ag.firebird_seq_atend); }).join("") + "</div>";
+    h += "<div id='waArqCopiaBox'></div>";   // v8.34: escolha do campo de destino
   } else {
     h += "<div style='opacity:.7;font-size:.82rem;padding:2px 0'>Nenhum arquivo ligado a este agendamento.</div>";
   }
   if (outros.length) {
     h += "<div style='font-size:.78rem;opacity:.8;margin:10px 0 6px'>Outros arquivos deste telefone (últimos 30 dias)</div>";
-    h += "<div style='" + grade + "'>" + outros.map(function (x) { return _waArqCard(x, agId, false); }).join("") + "</div>";
+    h += "<div style='" + grade + "'>" + outros.map(function (x) { return _waArqCard(x, agId, false, null); }).join("") + "</div>";
   }
   box.innerHTML = h;
   ligados.concat(outros).forEach(function (x) {
@@ -4539,7 +4702,7 @@ var AG_EMISSAO_ATUAL = null;
 // O badge no header (id="appVerBadge") mostra essa string ao lado do logo.
 // Formato sugerido: "vX.Y" ou "vX.Y - YYYY-MM-DD".
 // Para ver no app: confira o canto superior esquerdo, ao lado do logo COR.
-var APP_VERSION = "v8.33 - 2026-12-29";
+var APP_VERSION = "v8.34 - 2026-12-29";
 
 // v8.24 — BUSCA SEM ACENTO. Normaliza o termo digitado do mesmo jeito que o
 // banco (função norm_nome_paciente): MAIÚSCULAS, sem acento, sem espaço sobrando.
