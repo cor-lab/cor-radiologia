@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    whatsapp_cor.js — Aba "💬 WhatsApp" do App COR
-   VERSÃO: WHATSAPP-WEB v27 (anexar imagem na resposta) — 2026-11-27
+   VERSÃO: WHATSAPP-WEB v28 (documento do paciente: PDF etc.) — 2026-12-29
 
    Modelo estilo WhatsApp Web:
      - Lista de conversas à esquerda com 2 abas: Pendentes / Resolvidas
@@ -20,7 +20,7 @@
 var WHATSAPP = (function () {
   "use strict";
 
-  var _VERSAO = "whatsapp-web-v27-anexo-20261127";
+  var _VERSAO = "whatsapp-web-v28-documento-20261229";
   var _convs = [];              // todas as conversas carregadas
   var _sel = null;              // numero da conversa aberta
   var _carregando = false;
@@ -90,6 +90,11 @@ var WHATSAPP = (function () {
       var c = _legendaMidia(m.content);
       return "📷 Imagem" + (c ? " " + c : "");
     }
+    // v28: documento do paciente (PDF etc.) guardado pela CORA
+    if (m && m.midia && m.midia.tipo === "document") {
+      var nd = String(m.midia.nome || "documento");
+      return "📄 " + (nd.length > 36 ? nd.substring(0, 36) + "…" : nd);
+    }
     var t = (m && m.content) ? String(m.content) : "";
     // v26: a prévia não mostra o markdown cru da CORA (**negrito**) nem quebras de linha
     t = t.replace(/\*\*/g, "").replace(/\s+/g, " ");
@@ -147,7 +152,7 @@ var WHATSAPP = (function () {
   async function abrirMidia(path) {
     var url = await _urlAssinada(path);
     if (url) window.open(url, "_blank");
-    else if (typeof toast === "function") toast("⚠️", "Não consegui abrir a imagem");
+    else if (typeof toast === "function") toast("⚠️", "Não consegui abrir o arquivo");
   }
 
   // ── carregamento ──
@@ -1120,6 +1125,16 @@ var WHATSAPP = (function () {
             h += "</div>";
             // carrega a imagem via URL assinada (bucket privado)
             _carregarMidia(m.midia.path, imgId);
+          } else if (m.midia && m.midia.tipo === "document" && m.midia.path) {
+            // v28: DOCUMENTO do paciente (PDF da guia, do pedido etc.). A CORA guarda no
+            // mesmo bucket das fotos; aqui só mostramos o nome e o link de abrir.
+            var nomeDoc = String(m.midia.nome || "documento");
+            var ehPdf = String(m.midia.mime || "") === "application/pdf";
+            h += "<div class='wa-bolha' style='align-self:flex-start;max-width:72%;background:#f0f0f0;color:#222;padding:8px 12px;border-radius:12px;font-size:.85rem;border:0.5px solid #ddd'>";
+            h += "<div style='cursor:pointer;font-weight:600;word-break:break-word' onclick='WHATSAPP.abrirMidia(" + jsArg(m.midia.path) + ")'>📄 " + esc(nomeDoc) + "</div>";
+            h += "<div style='font-size:.75rem;color:#666;margin-top:2px;white-space:pre-wrap'>" + esc(m.content) + "</div>";
+            h += "<div style='font-size:.72rem;color:#0a7;margin-top:4px;cursor:pointer' onclick='WHATSAPP.abrirMidia(" + jsArg(m.midia.path) + ")'>📎 " + (ehPdf ? "abrir PDF" : "abrir / baixar") + "</div>";
+            h += "</div>";
           } else if (isBot) {
             h += "<div class='wa-bolha' style='align-self:flex-end;max-width:72%;background:#d8f5e3;color:#0f6e56;padding:8px 12px;border-radius:12px;font-size:.85rem;white-space:pre-wrap'>" + esc(m.content) + "</div>";
           } else {
@@ -1281,6 +1296,7 @@ var WHATSAPP = (function () {
     criarAgendamento: criarAgendamento,
     criarDoResumo: criarDoResumo,
     abrirMidia: abrirMidia,
+    urlMidia: _urlAssinada,   // v28: usado pela tela do agendamento (arquivos do WhatsApp)
     assumirConversa: assumirConversa,
     coraRetomar: coraRetomar,
     devolverCora: devolverCora,

@@ -239,6 +239,22 @@
   
   ───────── HISTÓRICO ─────────
 
+  2026-12-29 (v8.33): DOCUMENTO DO PACIENTE NO WHATSAPP (whatsapp_cor.js v28). Quando o
+              paciente manda um PDF (guia, pedido de exame) ou outro arquivo, a CORA guarda no
+              bucket wa-midias e grava no historico midia.tipo = "document" (com nome e mime).
+              O painel mostra o nome do arquivo e o link "abrir PDF" / "abrir / baixar", pela
+              mesma URL assinada das fotos. Na lista de conversas a previa mostra o nome.
+              Marcadores (whatsapp_cor.js): midia.tipo === "document", nomeDoc, ehPdf, urlMidia.
+              ARQUIVOS DO WHATSAPP NA TELA DO AGENDAMENTO: bloco "Enviados pelo WhatsApp"
+              (acima de "Documentos e guias"), visivel ANTES do atendimento. Mostra as fotos e
+              PDFs ligados ao agendamento (tabela agendamento_arquivos, gravada pela CORA) e,
+              abaixo, os outros arquivos do mesmo telefone dos ultimos 30 dias. Botoes
+              "Trazer" / "Tirar daqui" (RPCs vincular_arquivo_agendamento e
+              desvincular_arquivo_agendamento); o mesmo arquivo pode ficar em mais de um
+              agendamento; tirar so desfaz a ligacao. Sem arquivo nenhum o bloco nao aparece.
+              Marcadores (index.html): renderArquivosWhats, _waArqCard, waArqMover, waArqAbrir,
+              _waArqChaveTel, waArquivosBox. Versao de script: whatsapp_cor.js?v=20261229a.
+
   2026-12-07 (v8.32): RECUPERAÇÃO DA SESSÃO NAS CONSULTAS DE DOCUMENTOS.
               fwFetch repete GET/HEAD uma única vez após 401, renovando a sessão.
               Renovação compartilhada entre consultas paralelas; sem repetição de upload/exclusão.
@@ -4164,6 +4180,120 @@ function mkDocBtn(label, cls, fn) {
   return b;
 }
 
+// ───────── v8.33: ARQUIVOS ENVIADOS PELO WHATSAPP (tela do agendamento) ─────────
+// Foto de requisição, guia e PDF que o paciente manda pela CORA ficam ligados ao
+// agendamento (tabela agendamento_arquivos, bucket privado wa-midias). Aparecem ANTES
+// do atendimento — o bloco "Documentos e guias" abaixo só existe depois do SEQATEND.
+// A recepção pode TRAZER um arquivo do mesmo telefone para este agendamento ou TIRAR
+// daqui (funções vincular_arquivo_agendamento / desvincular_arquivo_agendamento).
+// Tirar só desfaz a ligação: o arquivo continua guardado.
+function _waArqChaveTel(tel) {
+  var d = String(tel == null ? "" : tel).replace(/\D/g, "");
+  if (d.length >= 12 && d.indexOf("55") === 0) d = d.substring(2);
+  if (d.length === 10 && "6789".indexOf(d.charAt(2)) >= 0) d = d.substring(0, 2) + "9" + d.substring(2);
+  return d.length >= 10 ? d.substring(0, 2) + d.substring(d.length - 8) : "";
+}
+function _waArqData(iso) {
+  var dt = new Date(iso);
+  if (isNaN(dt.getTime())) return "";
+  function p(n) { return (n < 10 ? "0" : "") + n; }
+  return p(dt.getDate()) + "/" + p(dt.getMonth() + 1) + " " + p(dt.getHours()) + ":" + p(dt.getMinutes());
+}
+function _waArqCard(arq, agId, ligado) {
+  var ehImg = arq.tipo === "image";
+  var imgId = "waarq_" + arq.id;
+  var nome = arq.nome || (ehImg ? "Foto" : "Documento");
+  var h = "<div style='border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:0'>";
+  if (ehImg) {
+    h += "<img id='" + imgId + "' alt='foto enviada pelo paciente' style='width:100%;height:92px;object-fit:cover;border-radius:6px;cursor:pointer;background:rgba(255,255,255,.08)' onclick='waArqAbrir(" + jsArg(arq.path) + ")'/>";
+  } else {
+    h += "<div style='height:92px;display:flex;align-items:center;justify-content:center;font-size:2rem;cursor:pointer;background:rgba(255,255,255,.06);border-radius:6px' onclick='waArqAbrir(" + jsArg(arq.path) + ")'>📄</div>";
+  }
+  h += "<div style='font-size:.7rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='" + esc(nome) + "'>" + esc(nome) + "</div>";
+  h += "<div style='font-size:.64rem;opacity:.7'>" + esc(_waArqData(arq.criado_em)) + (ligado && arq.vinculado_por ? " · " + esc(arq.vinculado_por) : "") + "</div>";
+  h += "<div style='display:flex;gap:4px'>";
+  h += "<button type='button' class='btn btno' style='flex:1;padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqAbrir(" + jsArg(arq.path) + ")'>Abrir</button>";
+  if (ligado) h += "<button type='button' class='btn btno' style='flex:1;padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqMover(" + jsArg(arq.path) + "," + Number(agId) + ",false)'>Tirar daqui</button>";
+  else h += "<button type='button' class='btn btng' style='flex:1;padding:3px 4px;font-size:.64rem;min-width:0' onclick='waArqMover(" + jsArg(arq.path) + "," + Number(agId) + ",true)'>Trazer</button>";
+  h += "</div></div>";
+  return h;
+}
+var _waArqAgAtual = null;
+async function renderArquivosWhats(ag) {
+  var box = document.getElementById("waArquivosBox");
+  if (!box || !ag || !ag.id) return;
+  _waArqAgAtual = ag;
+  var agId = Number(ag.id);
+  var chave = _waArqChaveTel(ag.tel || ag.paciente_tel);
+  var campos = "select=id,agendamento_id,path,mime,nome,tipo,criado_em,vinculado_por,manual";
+  var ligados = [], outros = [];
+  try {
+    var r1 = await supaFetch("/rest/v1/agendamento_arquivos?" + campos + "&agendamento_id=eq." + agId + "&order=criado_em.asc");
+    if (!r1 || !r1.ok) { box.innerHTML = ""; return; }   // tabela indisponível: não polui a tela
+    ligados = await r1.json();
+    if (chave) {
+      var desde = new Date(Date.now() - 30 * 86400000).toISOString();
+      var r2 = await supaFetch("/rest/v1/agendamento_arquivos?" + campos + "&tel_chave=eq." + chave + "&criado_em=gte." + encodeURIComponent(desde) + "&order=criado_em.desc&limit=60");
+      if (r2 && r2.ok) outros = await r2.json();
+    }
+  } catch (e) { console.error("[waArquivos]", e); box.innerHTML = ""; return; }
+  if (_waArqAgAtual !== ag) return;   // o usuário já abriu outro agendamento
+  var aqui = {};
+  ligados.forEach(function (x) { aqui[x.path] = true; });
+  var vistos = {};
+  outros = outros.filter(function (x) {
+    if (aqui[x.path] || vistos[x.path]) return false;
+    vistos[x.path] = true; return true;
+  });
+  if (!ligados.length && !outros.length) { box.innerHTML = ""; return; }
+  var grade = "display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px";
+  var h = "<div style='font-weight:700;margin:10px 0 6px'>📎 Enviados pelo WhatsApp</div>";
+  if (ligados.length) {
+    h += "<div style='" + grade + "'>" + ligados.map(function (x) { return _waArqCard(x, agId, true); }).join("") + "</div>";
+  } else {
+    h += "<div style='opacity:.7;font-size:.82rem;padding:2px 0'>Nenhum arquivo ligado a este agendamento.</div>";
+  }
+  if (outros.length) {
+    h += "<div style='font-size:.78rem;opacity:.8;margin:10px 0 6px'>Outros arquivos deste telefone (últimos 30 dias)</div>";
+    h += "<div style='" + grade + "'>" + outros.map(function (x) { return _waArqCard(x, agId, false); }).join("") + "</div>";
+  }
+  box.innerHTML = h;
+  ligados.concat(outros).forEach(function (x) {
+    if (x.tipo !== "image") return;
+    _waArqUrl(x.path).then(function (u) {
+      var el = document.getElementById("waarq_" + x.id);
+      if (el && u) el.src = u;
+    });
+  });
+}
+async function _waArqUrl(path) {
+  try {
+    if (typeof WHATSAPP !== "undefined" && WHATSAPP && WHATSAPP.urlMidia) return await WHATSAPP.urlMidia(path);
+  } catch (e) { console.error("[waArquivos url]", e); }
+  return null;
+}
+async function waArqAbrir(path) {
+  var u = await _waArqUrl(path);
+  if (u) window.open(u, "_blank");
+  else toast("⚠️", "Não consegui abrir o arquivo");
+}
+async function waArqMover(path, agId, trazer) {
+  try {
+    var r = await supaFetch("/rest/v1/rpc/" + (trazer ? "vincular_arquivo_agendamento" : "desvincular_arquivo_agendamento"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ p_path: path, p_agendamento_id: Number(agId) })
+    });
+    if (!r || !r.ok) { toast("Erro", "Não consegui " + (trazer ? "trazer" : "tirar") + " o arquivo"); return; }
+    toast("✅", trazer ? "Arquivo ligado a este agendamento." : "Arquivo tirado deste agendamento.");
+  } catch (e) {
+    console.error("[waArquivos mover]", e);
+    toast("Erro", "Falha ao atualizar o arquivo");
+    return;
+  }
+  if (_waArqAgAtual && Number(_waArqAgAtual.id) === Number(agId)) renderArquivosWhats(_waArqAgAtual);
+}
+
 async function renderDocsGuias(ag) {
   var box = document.getElementById("docsGuiasBox");
   if (!box) return;
@@ -4409,7 +4539,7 @@ var AG_EMISSAO_ATUAL = null;
 // O badge no header (id="appVerBadge") mostra essa string ao lado do logo.
 // Formato sugerido: "vX.Y" ou "vX.Y - YYYY-MM-DD".
 // Para ver no app: confira o canto superior esquerdo, ao lado do logo COR.
-var APP_VERSION = "v8.32 - 2026-12-07";
+var APP_VERSION = "v8.33 - 2026-12-29";
 
 // v8.24 — BUSCA SEM ACENTO. Normaliza o termo digitado do mesmo jeito que o
 // banco (função norm_nome_paciente): MAIÚSCULAS, sem acento, sem espaço sobrando.
@@ -12326,10 +12456,12 @@ function agEV(ev, id) {
     // dentista virou e-mail automático (avisarDentistaPorEmail em atMarkRealizado).
   })(a);
 
+  b += "<div id=\"waArquivosBox\" style=\"margin-top:10px\"></div>";   // v8.33
   b += "<div id=\"docsGuiasBox\" style=\"margin-top:10px\"></div>";
 
   openM("Agendamento", b, agruparBtnsAgendamento(btns));
   var _mbAg = document.getElementById("MB"); if (_mbAg) _mbAg.classList.add("mb-wide");
+  renderArquivosWhats(a);   // v8.33: requisição/guia enviadas pelo WhatsApp
   renderDocsGuias(a);
   // ✉️ v3.79 — preenche o status do aviso ao dentista (só se realizado).
   if((a.status_clinico || a.st) === "realizado"){
@@ -18203,7 +18335,7 @@ function toggleEtqMenuHist(btn, fbSeqAtend) {
 <script src="fichas.js"></script>
 <script src="requisicao.js?v=20260819-email-dentista-v2"></script>
 <script src="reportes.js"></script>
-<script src="whatsapp_cor.js?v=20261127a"></script>
+<script src="whatsapp_cor.js?v=20261229a"></script>
 <script src="protocolo.js"></script>
 <script src="nfse_pj.js?v=20261027g"></script>
 <!-- Chat interno da equipe (módulos externos — ver CHAT_COR_INSTALACAO.md).
