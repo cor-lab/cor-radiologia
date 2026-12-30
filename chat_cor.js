@@ -21,7 +21,7 @@
   "use strict";
 
   var PERFIS_CHAT = ["admin", "agenda", "cashback"];
-  var _CHAT_VER = "6.8 (20261126a)";   // versão deste módulo (aparece no menu 🔔)
+  var _CHAT_VER = "6.9 (20261230b)";   // versão deste módulo (aparece no menu 🔔)
   try { console.info("[chat_cor] versão " + _CHAT_VER); } catch (e) {}
 
   var _iniciado = false, _sessaoTimer = null;
@@ -320,7 +320,7 @@
       var b = document.createElement("button");
       b.setAttribute("data-p", "chat");
       b.style.display = "none";
-      b.innerHTML = "💬 Chat<span id='chatNavBadge' class='rp-nav-badge' style='display:none'>0</span>";
+      b.innerHTML = "<img src='chat-icon-192.png?v=20261230' alt='' style='width:1.3em;height:1.3em;vertical-align:-0.3em;margin-right:4px'>CORreio<span id='chatNavBadge' class='rp-nav-badge' style='display:none'>0</span>";
       nav.appendChild(b);
       b.addEventListener("click", function () {
         setTimeout(function () { _ajustarAltura(); if (_canalAtual && _vendoConversa()) _marcarLido(_canalAtual); if (_grudarFim) _scrollFim(); }, 60);
@@ -330,7 +330,7 @@
       var ref = document.getElementById("page-dashboard") || document.querySelector(".page");
       var pg = document.createElement("div");
       pg.id = "page-chat"; pg.className = "page";
-      pg.innerHTML = "<div class='cc-empty'>Carregando chat…</div>";
+      pg.innerHTML = "<div class='cc-empty'>Carregando CORreio…</div>";
       if (ref && ref.parentNode) ref.parentNode.appendChild(pg); else document.body.appendChild(pg);
     }
   }
@@ -364,7 +364,7 @@
     _canais = []; _canalAtual = null; _leituras = {}; _naoLidas = {}; _dmOutro = {}; _usersById = {};
     _setBadge(0);
     var pg = document.getElementById("page-chat");
-    if (pg) pg.innerHTML = "<div class='cc-empty'>Carregando chat…</div>";
+    if (pg) pg.innerHTML = "<div class='cc-empty'>Carregando CORreio…</div>";
   }
 
   // ══ Dados ══
@@ -581,7 +581,7 @@
   // ── Marca de não-lidas na barra de tarefas (título + favicon + app badge) ──
   var _baseTitle = null, _origFav = null, _favEl = null;
   function _initBadgeSis() {
-    if (_baseTitle === null) _baseTitle = document.title || "COR • Chat";
+    if (_baseTitle === null) _baseTitle = document.title || "CORreio do Crock";
     if (_origFav === null) { var l = document.querySelector("link[rel~='icon']"); _origFav = l ? l.href : ""; }
   }
   function _ensureFavEl() {
@@ -850,7 +850,7 @@
       "<div class='cc-seg' data-grp='fix'>" +
         "<button data-v='on'>📌 Fixar até ler</button><button data-v='off'>Some sozinho</button></div>" +
       "<button class='cc-testar' id='cc-testar'>▶ Testar som + pop-up</button>" +
-      "<div style='margin-top:9px;text-align:center;font-size:.68rem;color:var(--gr,#94a3b8)'>chat v" + _CHAT_VER + "</div>";
+      "<div style='margin-top:9px;text-align:center;font-size:.68rem;color:var(--gr,#94a3b8)'>CORreio do Crock v" + _CHAT_VER + "</div>";
     main.appendChild(p);
     _marcarSeg(p);
     Array.prototype.forEach.call(p.querySelectorAll(".cc-seg[data-grp='som'] button"), function (b) {
