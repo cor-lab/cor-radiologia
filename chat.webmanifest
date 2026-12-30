@@ -1,6 +1,6 @@
 {
   "name": "CORreio do Crock",
-  "short_name": "CORreio",
+  "short_name": "Crock",
   "description": "CORreio do Crock - mensagens internas da equipe COR",
   "start_url": "chat.html",
   "scope": "./",
