@@ -21,7 +21,8 @@
   "use strict";
 
   var PERFIS_CHAT = ["admin", "agenda", "cashback"];
-  var _CHAT_VER = "6.9 (20261230c)";   // versão deste módulo (aparece no menu 🔔)
+  var _CROCK_SVG = "<svg viewBox='96 86 320 362' width='104' height='118' role='img' aria-label='Crock, o crocodilo carteiro'><circle cx='192' cy='214' r='48' fill='#37b24d'/><circle cx='320' cy='214' r='48' fill='#37b24d'/><rect x='140' y='214' width='232' height='130' rx='60' fill='#37b24d'/><rect x='196' y='186' width='120' height='60' fill='#37b24d'/><rect x='116' y='286' width='280' height='152' rx='72' fill='#37b24d'/><circle cx='236' cy='262' r='7' fill='#2f9e44'/><circle cx='256' cy='255' r='7' fill='#2f9e44'/><circle cx='276' cy='262' r='7' fill='#2f9e44'/><circle cx='228' cy='322' r='17' fill='#2f9e44'/><circle cx='284' cy='322' r='17' fill='#2f9e44'/><circle class='cc-crock-olho' cx='192' cy='214' r='28' fill='#ffffff'/><circle class='cc-crock-olho' cx='320' cy='214' r='28' fill='#ffffff'/><ellipse class='cc-crock-olho' cx='192' cy='218' rx='9' ry='17' fill='#14321c'/><ellipse class='cc-crock-olho' cx='320' cy='218' rx='9' ry='17' fill='#14321c'/><ellipse cx='228' cy='322' rx='9' ry='6' fill='#1e6b30'/><ellipse cx='284' cy='322' rx='9' ry='6' fill='#1e6b30'/><polygon points='164,387.5 184,387.5 174,364.5' fill='#ffffff'/><polygon points='197,396.8 217,396.8 207,373.8' fill='#ffffff'/><polygon points='230,401.4 250,401.4 240,378.4' fill='#ffffff'/><polygon points='262,401.4 282,401.4 272,378.4' fill='#ffffff'/><polygon points='295,396.8 315,396.8 305,373.8' fill='#ffffff'/><polygon points='328,387.5 348,387.5 338,364.5' fill='#ffffff'/><path d='M146 376 Q256 428 366 376' fill='none' stroke='#14321c' stroke-width='7' stroke-linecap='round'/><path d='M170 176 Q170 96 256 96 Q342 96 342 176 Z' fill='#ffffff' stroke='#b6c2d1' stroke-width='4'/><rect x='170' y='150' width='172' height='28' fill='#14321c'/><path d='M146 178 Q256 150 366 178 Q256 206 146 178 Z' fill='#14321c'/><rect x='239' y='112' width='34' height='24' rx='3' fill='#e00000'/><polyline points='241,115 256,127 271,115' fill='none' stroke='#ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/></svg>";   // mascote (desenho proprio, sem arquivo externo)
+  var _CHAT_VER = "6.10 (20261230d)";   // versão deste módulo (aparece no menu 🔔)
   try { console.info("[chat_cor] versão " + _CHAT_VER); } catch (e) {}
 
   var _iniciado = false, _sessaoTimer = null;
@@ -236,6 +237,16 @@
       // A lista (canais + equipe) ocupa a tela; ao tocar, a conversa abre em tela
       // cheia com "←" para voltar. Acima de 760px nada muda.
       + ".cc-voltar{display:none}"
+      // v6.10 — MASCOTE: o Crock (crocodilo carteiro) no rodape da lista. Some no celular e
+      // em janela baixa, para nao tirar espaco da lista da equipe.
+      + ".cc-crock{flex:0 0 auto;text-align:center;padding:10px 8px 12px;border-top:1px solid var(--bd,#e5e7eb)}"
+      + ".cc-crock svg{display:block;margin:0 auto 4px}"
+      + ".cc-crock b{display:block;font-size:.86rem;color:var(--tx,#334155)}"
+      + ".cc-crock span{display:block;font-size:.7rem;color:var(--gr,#94a3b8)}"
+      + ".cc-crock-olho{transform-box:fill-box;transform-origin:center;animation:ccCrockPisca 5.5s infinite}"
+      + "@keyframes ccCrockPisca{0%,93%,100%{transform:scaleY(1)}96.5%{transform:scaleY(.08)}}"
+      + "@media(prefers-reduced-motion:reduce){.cc-crock-olho{animation:none}}"
+      + "@media(max-width:760px),(max-height:640px){.cc-crock{display:none}}"
       + "@media(max-width:760px){"
       +   ".cc-wrap{height:calc(100dvh - 170px);min-height:0;margin-bottom:calc(6px + env(safe-area-inset-bottom))}"
       +   ".cc-side{width:100%;border-right:0}"
@@ -1014,6 +1025,7 @@
           "<div class='cc-canais' id='cc-lista-canais' style='flex:0 0 auto;max-height:32%'></div>" +
           "<div class='cc-grp'><b>Equipe</b></div>" +
           "<div class='cc-list' id='cc-lista-dms' style='flex:1 1 auto'></div>" +
+          "<div class='cc-crock'>" + _CROCK_SVG + "<b>CORreio do Crock</b><span>Mensagens da equipe COR</span></div>" +
         "</div>" +
         "<div class='cc-main'>" +
           "<div class='cc-head' id='cc-head'>" +

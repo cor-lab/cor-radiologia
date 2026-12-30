@@ -239,6 +239,13 @@
   
   ───────── HISTÓRICO ─────────
 
+  2026-12-30 (v8.36): CROCK NA PAGINA DO CHAT (chat_cor.js 6.10). O mascote aparece no rodape
+              da lista (abaixo da Equipe), com o nome "CORreio do Crock", e pisca os olhos de
+              tempos em tempos (parado para quem usa "reduzir movimento"). Desenho embutido no
+              proprio chat_cor.js (var _CROCK_SVG), sem arquivo novo. Some no celular (ate
+              760px) e em janela com menos de 640px de altura. Marcadores: _CROCK_SVG,
+              cc-crock, cc-crock-olho, ccCrockPisca. Carimbo: chat_cor.js?v=20261230d.
+
   2026-12-30 (v8.35): CHAT INTERNO PASSA A SE CHAMAR "CORreio do Crock" (chat_cor.js 6.9).
               So troca de nome na tela: aba do menu ("Crock"), mensagens de carregamento,
               titulo da janela e rodape do menu de avisos. No app so-chat (chat.html) mudam
@@ -4713,7 +4720,7 @@ var AG_EMISSAO_ATUAL = null;
 // O badge no header (id="appVerBadge") mostra essa string ao lado do logo.
 // Formato sugerido: "vX.Y" ou "vX.Y - YYYY-MM-DD".
 // Para ver no app: confira o canto superior esquerdo, ao lado do logo COR.
-var APP_VERSION = "v8.35 - 2026-12-30";
+var APP_VERSION = "v8.36 - 2026-12-30";
 
 // v8.24 — BUSCA SEM ACENTO. Normaliza o termo digitado do mesmo jeito que o
 // banco (função norm_nome_paciente): MAIÚSCULAS, sem acento, sem espaço sobrando.
@@ -18515,7 +18522,7 @@ function toggleEtqMenuHist(btn, fbSeqAtend) {
 <!-- Chat interno da equipe (módulos externos — ver CHAT_COR_INSTALACAO.md).
      chat_sw.js NÃO entra aqui: o chat_push.js registra o service worker sozinho
      (chat_sw.js só precisa ficar na RAIZ do site, junto deste index.html). -->
-<script src="chat_cor.js?v=20261230c"></script>
+<script src="chat_cor.js?v=20261230d"></script>
 <script src="chat_push.js?v=20260827o"></script>
 <!-- Relacionamento com dentistas (admin) — módulo externo; funções rel_* no Supabase. -->
 <script src="relacionamento_cor.js?v=20261112a"></script>
